@@ -1,0 +1,239 @@
+#!/bin/bash
+# daily-logger — Automated daily project logger using Claude Code + Notion
+#
+# Usage:
+#   daily-logger --all              Run for all projects with .daily_logger.conf
+#   daily-logger --project <path>   Run for a single project directory
+#   daily-logger --list             List configured projects
+#   daily-logger --test <path>      Dry-run: show the prompt that would be sent
+#
+# Configuration:
+#   Global settings:  config.conf (next to this script)
+#   Per-project:      .daily_logger.conf in each project root
+#
+# Requirements:
+#   - claude CLI (claude -p)
+#   - Notion API key file (path set in config.conf)
+
+set -euo pipefail
+
+# Resolve install directory (where this script and its siblings live)
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+
+# Ensure PATH includes user binaries (cron has minimal PATH)
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:$PATH"
+
+# --- Load global config ---
+CONFIG_FILE="$SCRIPT_DIR/config.conf"
+if [ ! -f "$CONFIG_FILE" ]; then
+    echo "ERROR: config.conf not found at $SCRIPT_DIR" >&2
+    exit 1
+fi
+source "$CONFIG_FILE"
+
+# Derived paths (relative to install dir)
+PROMPT_TEMPLATE="$SCRIPT_DIR/prompt.md"
+NOTION_UPLOAD_SCRIPT="$SCRIPT_DIR/notion-upload-figure"
+
+DATE=$(date +%Y-%m-%d)
+
+mkdir -p "$LOG_DIR"
+
+# --- Functions ---
+
+usage() {
+    cat <<'EOF'
+Usage:
+  daily-logger --all              Run for all configured projects
+  daily-logger --project <path>   Run for a single project
+  daily-logger --list             List configured projects
+  daily-logger --test <path>      Show the rendered prompt (dry run)
+  daily-logger --init <path>      Create a .daily_logger.conf template in a project
+
+Config file (.daily_logger.conf):
+  PROJECT_NAME="My Project"
+  FIGURES_DIR="figures"
+  NOTION_DB_ID="your-data-source-uuid"
+  NOTION_PROJECT_URL="https://www.notion.so/your-project-page-id"
+EOF
+}
+
+find_projects() {
+    find "$PROJECTS_ROOT" -maxdepth 2 -name ".daily_logger.conf" -type f 2>/dev/null | sort
+}
+
+render_prompt() {
+    local project_dir="$1"
+    local conf_file="$project_dir/.daily_logger.conf"
+
+    if [ ! -f "$conf_file" ]; then
+        echo "ERROR: No .daily_logger.conf in $project_dir" >&2
+        return 1
+    fi
+
+    # Source config
+    local PROJECT_NAME FIGURES_DIR NOTION_DB_ID NOTION_PROJECT_URL SCAN_DIRS
+    source "$conf_file"
+
+    # Validate required fields
+    for var in PROJECT_NAME FIGURES_DIR NOTION_DB_ID; do
+        if [ -z "${!var:-}" ]; then
+            echo "ERROR: $var not set in $conf_file" >&2
+            return 1
+        fi
+    done
+
+    # Expand SCAN_DIRS: resolve relative paths to absolute
+    local expanded_scan_dirs="none"
+    if [ -n "${SCAN_DIRS:-}" ]; then
+        expanded_scan_dirs=""
+        for d in $SCAN_DIRS; do
+            if [[ "$d" == /* ]]; then
+                expanded_scan_dirs="$expanded_scan_dirs $d"
+            else
+                expanded_scan_dirs="$expanded_scan_dirs ${project_dir}/${d}"
+            fi
+        done
+        expanded_scan_dirs=$(echo "$expanded_scan_dirs" | xargs)
+    fi
+
+    # Render template
+    sed \
+        -e "s|{PROJECT_NAME}|${PROJECT_NAME}|g" \
+        -e "s|{PROJECT_DIR}|${project_dir}|g" \
+        -e "s|{FIGURES_DIR}|${FIGURES_DIR}|g" \
+        -e "s|{SCAN_DIRS}|${expanded_scan_dirs}|g" \
+        -e "s|{NOTION_DB_ID}|${NOTION_DB_ID}|g" \
+        -e "s|{NOTION_PROJECT_URL}|${NOTION_PROJECT_URL:-}|g" \
+        -e "s|{NOTION_UPLOAD_SCRIPT}|${NOTION_UPLOAD_SCRIPT}|g" \
+        -e "s|{NOTION_API_KEY_FILE}|${NOTION_API_KEY_FILE}|g" \
+        -e "s|{DATE}|${DATE}|g" \
+        "$PROMPT_TEMPLATE"
+}
+
+run_project() {
+    local project_dir="$1"
+    local project_name
+    source "$project_dir/.daily_logger.conf"
+    project_name="${PROJECT_NAME:-$(basename "$project_dir")}"
+
+    local log_file="$LOG_DIR/${project_name}_${DATE}.log"
+
+    echo "[$(date +%H:%M:%S)] Starting: $project_name ($project_dir)"
+
+    local prompt
+    prompt=$(render_prompt "$project_dir")
+    if [ $? -ne 0 ]; then
+        echo "[$(date +%H:%M:%S)] FAILED: $project_name — config error" | tee -a "$log_file"
+        return 1
+    fi
+
+    # Run claude in the project directory
+    cd "$project_dir"
+    claude -p "$prompt" --model "$MODEL" --allowedTools "$ALLOWED_TOOLS" > "$log_file" 2>&1
+    local exit_code=$?
+
+    if [ $exit_code -eq 0 ]; then
+        echo "[$(date +%H:%M:%S)] Done: $project_name (log: $log_file)"
+    else
+        echo "[$(date +%H:%M:%S)] FAILED: $project_name (exit $exit_code, log: $log_file)"
+    fi
+
+    return $exit_code
+}
+
+init_project() {
+    local project_dir="$1"
+    local conf_file="$project_dir/.daily_logger.conf"
+
+    if [ -f "$conf_file" ]; then
+        echo "Config already exists: $conf_file"
+        return 0
+    fi
+
+    cat > "$conf_file" <<'CONF'
+# Daily Logger Configuration
+# See: https://github.com/AlGreco92/daily-logger
+
+PROJECT_NAME=""          # Display name (e.g., "Gata4KO")
+FIGURES_DIR="figures"    # Relative path to figures directory (for upload to Notion)
+SCAN_DIRS=""             # Space-separated dirs to read for results (e.g., "docs logs/reports")
+NOTION_DB_ID=""          # AutoLogs data source UUID
+NOTION_PROJECT_URL=""    # Notion project page URL (optional, for relation)
+CONF
+
+    echo "Created: $conf_file — edit it to fill in your project details."
+}
+
+# --- Main ---
+
+if [ $# -eq 0 ]; then
+    usage
+    exit 0
+fi
+
+case "$1" in
+    --all)
+        configs=$(find_projects)
+        if [ -z "$configs" ]; then
+            echo "No projects configured. Run: daily-logger --init /path/to/project"
+            exit 0
+        fi
+        echo "=== Daily Logger — $DATE ==="
+        echo "Found configs: $(echo "$configs" | wc -l) [$(echo "$configs" | xargs -I{} dirname {} | xargs -I{} basename {})]"
+        failed=0
+        total=0
+        while IFS= read -r conf; do
+            project_dir=$(dirname "$conf")
+            total=$((total + 1))
+            run_project "$project_dir" || failed=$((failed + 1))
+        done <<< "$configs"
+        echo "=== Done: $((total - failed))/$total succeeded ==="
+        ;;
+
+    --project)
+        if [ -z "${2:-}" ]; then
+            echo "ERROR: --project requires a path" >&2
+            exit 1
+        fi
+        project_dir=$(realpath "$2")
+        run_project "$project_dir"
+        ;;
+
+    --list)
+        configs=$(find_projects)
+        if [ -z "$configs" ]; then
+            echo "No projects configured."
+            exit 0
+        fi
+        echo "Configured projects:"
+        while IFS= read -r conf; do
+            project_dir=$(dirname "$conf")
+            source "$conf"
+            echo "  ${PROJECT_NAME:-?} → $project_dir"
+        done <<< "$configs"
+        ;;
+
+    --test)
+        if [ -z "${2:-}" ]; then
+            echo "ERROR: --test requires a path" >&2
+            exit 1
+        fi
+        project_dir=$(realpath "$2")
+        render_prompt "$project_dir"
+        ;;
+
+    --init)
+        if [ -z "${2:-}" ]; then
+            echo "ERROR: --init requires a path" >&2
+            exit 1
+        fi
+        project_dir=$(realpath "$2")
+        init_project "$project_dir"
+        ;;
+
+    *)
+        usage
+        exit 1
+        ;;
+esac

@@ -1,0 +1,107 @@
+#!/bin/bash
+# Upload a local figure (PDF or image) to a Notion page as an embedded block.
+# PDFs are uploaded as native PDF embeds; images as image blocks.
+#
+# Usage: ./notion_upload_figure.sh <file_path> <page_id> [caption]
+#
+# Requirements:
+#   - NOTION_AUTOLOGGER_API env var set, or configured in config.conf
+#
+# Supports: .pdf, .png, .jpg, .jpeg, .gif, .svg, .tiff
+
+set -euo pipefail
+
+FILE_PATH="$1"
+PAGE_ID="$2"
+CAPTION="${3:-$(basename "$FILE_PATH")}"
+
+if [ ! -f "$FILE_PATH" ]; then
+    echo "ERROR: File not found: $FILE_PATH" >&2
+    exit 1
+fi
+
+if [ -z "${NOTION_AUTOLOGGER_API:-}" ]; then
+    # Try loading from config.conf to find the API key file
+    SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+    if [ -f "$SCRIPT_DIR/config.conf" ]; then
+        source "$SCRIPT_DIR/config.conf"
+    fi
+    if [ -n "${NOTION_API_KEY_FILE:-}" ] && [ -f "$NOTION_API_KEY_FILE" ]; then
+        source "$NOTION_API_KEY_FILE"
+    fi
+    if [ -z "${NOTION_AUTOLOGGER_API:-}" ]; then
+        echo "ERROR: NOTION_AUTOLOGGER_API not set. Set it via env or NOTION_API_KEY_FILE in config.conf" >&2
+        exit 1
+    fi
+fi
+
+API_VERSION="2022-06-28"
+
+# Determine block type based on file extension
+EXT="${FILE_PATH##*.}"
+EXT_LOWER=$(echo "$EXT" | tr '[:upper:]' '[:lower:]')
+
+case "$EXT_LOWER" in
+    pdf)          BLOCK_TYPE="pdf" ;;
+    png|jpg|jpeg|gif|svg|webp) BLOCK_TYPE="image" ;;
+    tiff|tif)     BLOCK_TYPE="image" ;;
+    *)            BLOCK_TYPE="file" ;;
+esac
+
+UPLOAD_FILE="$FILE_PATH"
+
+# Step 1: Create file upload object
+RESPONSE=$(curl -s --request POST \
+    --url 'https://api.notion.com/v1/file_uploads' \
+    -H "Authorization: Bearer $NOTION_AUTOLOGGER_API" \
+    -H 'Content-Type: application/json' \
+    -H "Notion-Version: $API_VERSION" \
+    --data '{}')
+
+UPLOAD_ID=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
+if [ -z "$UPLOAD_ID" ]; then
+    echo "ERROR: Failed to create file upload object" >&2
+    echo "$RESPONSE" >&2
+    exit 1
+fi
+
+# Step 2: Send the file
+RESPONSE=$(curl -s --request POST \
+    --url "https://api.notion.com/v1/file_uploads/${UPLOAD_ID}/send" \
+    -H "Authorization: Bearer $NOTION_AUTOLOGGER_API" \
+    -H "Notion-Version: $API_VERSION" \
+    -F "file=@${UPLOAD_FILE}")
+
+STATUS=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('status',''))")
+if [ "$STATUS" != "uploaded" ]; then
+    echo "ERROR: File upload failed (status: $STATUS)" >&2
+    echo "$RESPONSE" >&2
+    exit 1
+fi
+
+# Step 3: Attach block to page (type depends on file extension)
+CAPTION_ESCAPED=$(python3 -c "import json,sys; print(json.dumps(sys.argv[1]))" "$CAPTION")
+RESPONSE=$(curl -s --request PATCH \
+    --url "https://api.notion.com/v1/blocks/${PAGE_ID}/children" \
+    -H "Authorization: Bearer $NOTION_AUTOLOGGER_API" \
+    -H 'Content-Type: application/json' \
+    -H "Notion-Version: $API_VERSION" \
+    --data "{
+        \"children\": [{
+            \"type\": \"${BLOCK_TYPE}\",
+            \"${BLOCK_TYPE}\": {
+                \"type\": \"file_upload\",
+                \"file_upload\": {\"id\": \"${UPLOAD_ID}\"},
+                \"caption\": [{\"type\": \"text\", \"text\": {\"content\": ${CAPTION_ESCAPED}}}]
+            }
+        }]
+    }")
+
+BLOCK_ID=$(echo "$RESPONSE" | python3 -c "import sys,json; r=json.load(sys.stdin); print(r.get('results',[{}])[0].get('id',''))" 2>/dev/null)
+if [ -z "$BLOCK_ID" ]; then
+    echo "ERROR: Failed to attach ${BLOCK_TYPE} to page" >&2
+    echo "$RESPONSE" >&2
+    exit 1
+fi
+
+echo "OK: Uploaded $(basename "$FILE_PATH") as ${BLOCK_TYPE} → block $BLOCK_ID"
