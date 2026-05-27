@@ -80,8 +80,8 @@ render_prompt() {
         return 1
     fi
 
-    # Source config
-    local PROJECT_NAME FIGURES_DIR NOTION_DB_ID NOTION_PROJECT_URL SCAN_DIRS
+    # Source config (set defaults for optional fields before sourcing)
+    local PROJECT_NAME="" FIGURES_DIR="" NOTION_DB_ID="" NOTION_PROJECT_URL="" SCAN_DIRS=""
     source "$conf_file"
 
     # Validate required fields
@@ -128,6 +128,7 @@ render_prompt() {
 run_project() {
     local project_dir="$1"
     local project_name
+    local PROJECT_NAME="" FIGURES_DIR="" NOTION_DB_ID="" NOTION_PROJECT_URL="" SCAN_DIRS=""
     source "$project_dir/.daily_logger.conf"
     project_name="${PROJECT_NAME:-$(basename "$project_dir")}"
 
@@ -225,6 +226,7 @@ case "$1" in
         echo "Configured projects:"
         while IFS= read -r conf; do
             project_dir=$(dirname "$conf")
+            local PROJECT_NAME="" FIGURES_DIR="" NOTION_DB_ID="" NOTION_PROJECT_URL="" SCAN_DIRS=""
             source "$conf"
             echo "  ${PROJECT_NAME:-?} → $project_dir"
         done <<< "$configs"
