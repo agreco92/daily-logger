@@ -11,7 +11,11 @@ git clone https://github.com/agreco92/daily-logger.git ~/.local/share/daily-logg
 # or wherever you prefer — the scripts resolve paths relative to themselves
 ```
 
-Edit `config.conf` to match your setup:
+Copy the example config and edit it:
+
+```bash
+cp config.example.conf config.conf
+```
 
 ```bash
 PROJECTS_ROOT="$HOME/projects"
@@ -112,7 +116,7 @@ Writes a local markdown file to `{LOG_DIR}/{PROJECT_NAME}_{DATE}.md` with embedd
 | `notion-upload-figure` | Uploads PDFs/images to Notion via the file upload API (Notion mode only). |
 | `prompt.md` | Prompt template for Notion mode. |
 | `prompt-markdown.md` | Prompt template for markdown mode. |
-| `config.conf` | Global settings: paths, output mode, model, allowed tools. |
+| `config.example.conf` | Example global config — copy to `config.conf` and edit. |
 | `<project>/.daily_logger.conf` | Per-project config (name, figures dir, Notion IDs). |
 
 ## Notion Setup
