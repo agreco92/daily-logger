@@ -51,7 +51,7 @@ You are running the daily logger for the **{PROJECT_NAME}** project at `{PROJECT
 - Create a new page in the AutoLogs database (data source: `{NOTION_DB_ID}`) with:
   - **Date**: {DATE}
   - **Name**: "{PROJECT_NAME} — {DATE}"
-  - **Project(s)**: ["{NOTION_PROJECT_URL}"]
+  - **Project(s)**: ["{NOTION_PROJECT_URL}"] *(omit this property entirely if the URL is empty)*
 - **Page content** (markdown body):
   - **"## Analysis Progress"** — Lead with what moved forward today. Incorporate concrete results from scanned output documents. What questions were addressed? What was learned? Write like a lab notebook entry.
   - **"## Key Code Changes"** — Most important diff blocks (as code fences). Focus on analysis logic.

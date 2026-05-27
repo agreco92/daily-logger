@@ -1,13 +1,13 @@
 # daily-logger
 
-Automated daily project logger using [Claude Code](https://docs.anthropic.com/en/docs/claude-code) CLI and the Notion API. Runs unattended (e.g. via cron), analyzes your git history, reads output documents, selects figures, and creates a structured Notion page — like a lab notebook entry written by an AI.
+Automated daily project logger using [Claude Code](https://docs.anthropic.com/en/docs/claude-code) CLI. Runs unattended (e.g. via cron), analyzes your git history, reads output documents, selects figures, and writes a structured report — either as a **Notion page** or a **local markdown file**.
 
 ## Quick Start
 
 ### 1. Clone and configure
 
 ```bash
-git clone https://github.com/AlGreco92/daily-logger.git ~/.local/share/daily-logger
+git clone https://github.com/agreco92/daily-logger.git ~/.local/share/daily-logger
 # or wherever you prefer — the scripts resolve paths relative to themselves
 ```
 
@@ -16,11 +16,15 @@ Edit `config.conf` to match your setup:
 ```bash
 PROJECTS_ROOT="$HOME/projects"
 LOG_DIR="$HOME/.local/share/daily-logger/logs"
+
+# Output mode: "notion" or "markdown"
+OUTPUT_MODE="notion"
+
+# Only needed for Notion mode
 NOTION_API_KEY_FILE="$HOME/.config/notion/autologger.env"
-MODEL="opus"
 ```
 
-Create your Notion API key file (permissions 600):
+For **markdown mode**, that's all you need. For **Notion mode**, also create your API key file:
 
 ```bash
 mkdir -p ~/.config/notion
@@ -40,6 +44,8 @@ Then edit the generated `.daily_logger.conf`:
 PROJECT_NAME="My Project"
 FIGURES_DIR="figures"
 SCAN_DIRS="docs logs/reports"   # dirs to read for enriching the report (optional)
+
+# Notion settings (only needed if OUTPUT_MODE="notion")
 NOTION_DB_ID="your-data-source-uuid"
 NOTION_PROJECT_URL="https://www.notion.so/your-project-page-id"  # optional
 ```
@@ -78,40 +84,52 @@ cron (3:15 AM)
                  ├─ git diff analysis
                  ├─ read SCAN_DIRS outputs
                  ├─ find figures modified in last 24h
-                 ├─ create Notion page
-                 └─ upload figures via Notion API
+                 └─ write report (Notion page or local markdown)
 ```
 
-The shell script orchestrates; Claude does the analysis. Each project gets a structured Notion page with:
+The shell script orchestrates; Claude does the analysis. Each project gets a structured report with:
 
 - **Analysis Progress** — lab-notebook-style summary of what moved forward
 - **Key Code Changes** — important diff blocks
 - **Changes Summary** — table of modified files
-- **Figures** — uploaded with scientific captions (max 5)
+- **Figures** — uploaded to Notion with captions, or embedded as image links in markdown
+
+## Output Modes
+
+### Notion mode (`OUTPUT_MODE="notion"`)
+
+Creates a page in your Notion AutoLogs database with structured content and uploads up to 5 figures via the Notion file upload API. Requires the Notion MCP server configured in Claude Code and an API key.
+
+### Markdown mode (`OUTPUT_MODE="markdown"`)
+
+Writes a local markdown file to `{LOG_DIR}/{PROJECT_NAME}_{DATE}.md` with embedded figure paths. No external services needed — just Claude Code and git.
 
 ## Files
 
 | File | Purpose |
 |---|---|
 | `daily-logger` | Main orchestrator. Finds projects, renders prompts, invokes Claude. |
-| `notion-upload-figure` | Uploads PDFs/images to Notion via the file upload API. |
-| `prompt.md` | Prompt template with `{PLACEHOLDERS}` filled from each project's config. |
-| `config.conf` | Global settings: paths, model, allowed tools. |
+| `notion-upload-figure` | Uploads PDFs/images to Notion via the file upload API (Notion mode only). |
+| `prompt.md` | Prompt template for Notion mode. |
+| `prompt-markdown.md` | Prompt template for markdown mode. |
+| `config.conf` | Global settings: paths, output mode, model, allowed tools. |
 | `<project>/.daily_logger.conf` | Per-project config (name, figures dir, Notion IDs). |
 
 ## Notion Setup
 
-You need two things:
+Only needed if `OUTPUT_MODE="notion"`. You need:
 
 **1. AutoLogs database** with these properties:
 - `Name` (title) — filled with `"ProjectName — YYYY-MM-DD"`
 - `Date` (date)
-- `Project(s)` (relation to your Projects database)
+- `Project(s)` (relation to your Projects database — optional)
 
 **2. Notion API integration** ([create one here](https://www.notion.so/profile/integrations)):
 - "Read & Write" content capabilities
 - Shared with the AutoLogs database
 - API key stored in the file pointed to by `NOTION_API_KEY_FILE` in `config.conf`
+
+**3. Notion MCP server** configured in Claude Code (provides `notion-search`, `notion-fetch`, `notion-create-pages`, `notion-update-page` tools).
 
 To find your `NOTION_DB_ID`, open your database in Notion and use the Notion API or MCP tools to find the `collection://` data source UUID.
 
@@ -123,27 +141,32 @@ The `.daily_logger.conf` file is a shell-sourceable config:
 # Required
 PROJECT_NAME="Gata4KO"
 FIGURES_DIR="figures"
-NOTION_DB_ID="uuid-here"
 
 # Optional
 SCAN_DIRS="docs"
-NOTION_PROJECT_URL="https://www.notion.so/..."
+
+# Notion mode only (required if OUTPUT_MODE="notion")
+NOTION_DB_ID="uuid-here"
+NOTION_PROJECT_URL="https://www.notion.so/..."  # optional
 ```
 
-`SCAN_DIRS` accepts space-separated paths (relative to project root or absolute). Claude reads the contents of new/modified files in these directories to extract results and conclusions that supplement the git diff. This is separate from `FIGURES_DIR`, which is only used for figure selection and upload.
+`SCAN_DIRS` accepts space-separated paths (relative to project root or absolute). Claude reads the contents of new/modified files in these directories to extract results and conclusions that supplement the git diff. This is separate from `FIGURES_DIR`, which is only used for figure selection.
 
 ## Requirements
 
 - [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) (`claude -p`)
+- `git`
+
+For Notion mode additionally:
 - Notion API key with read/write access
-- `curl`, `python3`, `git`
-- Notion MCP server configured in Claude Code (for `notion-search`, `notion-fetch`, `notion-create-pages`, `notion-update-page`)
+- Notion MCP server configured in Claude Code
+- `curl`, `python3`
 
 ## Troubleshooting
 
-**Logger runs but creates no Notion page** — Check the project log file. If there are no git changes AND no new figures, the logger skips page creation by design.
+**Logger runs but creates no report** — Check the project log file. If there are no git changes AND no new figures, the logger skips report creation by design.
 
-**Figure upload fails** — Verify your API key is valid and the integration is shared with the AutoLogs database. Files must be under 20MB.
+**Figure upload fails (Notion mode)** — Verify your API key is valid and the integration is shared with the AutoLogs database. Files must be under 20MB.
 
 **Cron doesn't run** — Check `crontab -l`. Ensure `claude` is in PATH for the cron environment.
 

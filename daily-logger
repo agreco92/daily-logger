@@ -32,8 +32,17 @@ fi
 source "$CONFIG_FILE"
 
 # Derived paths (relative to install dir)
-PROMPT_TEMPLATE="$SCRIPT_DIR/prompt.md"
 NOTION_UPLOAD_SCRIPT="$SCRIPT_DIR/notion-upload-figure"
+
+# Select prompt template and allowed tools based on output mode
+OUTPUT_MODE="${OUTPUT_MODE:-notion}"
+if [ "$OUTPUT_MODE" = "notion" ]; then
+    PROMPT_TEMPLATE="$SCRIPT_DIR/prompt.md"
+    ALLOWED_TOOLS="${ALLOWED_TOOLS_BASE},${ALLOWED_TOOLS_NOTION}"
+else
+    PROMPT_TEMPLATE="$SCRIPT_DIR/prompt-markdown.md"
+    ALLOWED_TOOLS="${ALLOWED_TOOLS_BASE}"
+fi
 
 DATE=$(date +%Y-%m-%d)
 
@@ -76,7 +85,11 @@ render_prompt() {
     source "$conf_file"
 
     # Validate required fields
-    for var in PROJECT_NAME FIGURES_DIR NOTION_DB_ID; do
+    local required_vars="PROJECT_NAME FIGURES_DIR"
+    if [ "$OUTPUT_MODE" = "notion" ]; then
+        required_vars="$required_vars NOTION_DB_ID"
+    fi
+    for var in $required_vars; do
         if [ -z "${!var:-}" ]; then
             echo "ERROR: $var not set in $conf_file" >&2
             return 1
@@ -106,7 +119,8 @@ render_prompt() {
         -e "s|{NOTION_DB_ID}|${NOTION_DB_ID}|g" \
         -e "s|{NOTION_PROJECT_URL}|${NOTION_PROJECT_URL:-}|g" \
         -e "s|{NOTION_UPLOAD_SCRIPT}|${NOTION_UPLOAD_SCRIPT}|g" \
-        -e "s|{NOTION_API_KEY_FILE}|${NOTION_API_KEY_FILE}|g" \
+        -e "s|{NOTION_API_KEY_FILE}|${NOTION_API_KEY_FILE:-}|g" \
+        -e "s|{LOG_DIR}|${LOG_DIR}|g" \
         -e "s|{DATE}|${DATE}|g" \
         "$PROMPT_TEMPLATE"
 }
@@ -156,8 +170,10 @@ init_project() {
 # See: https://github.com/AlGreco92/daily-logger
 
 PROJECT_NAME=""          # Display name (e.g., "Gata4KO")
-FIGURES_DIR="figures"    # Relative path to figures directory (for upload to Notion)
+FIGURES_DIR="figures"    # Relative path to figures directory
 SCAN_DIRS=""             # Space-separated dirs to read for results (e.g., "docs logs/reports")
+
+# Notion settings (only needed if OUTPUT_MODE="notion" in config.conf)
 NOTION_DB_ID=""          # AutoLogs data source UUID
 NOTION_PROJECT_URL=""    # Notion project page URL (optional, for relation)
 CONF
