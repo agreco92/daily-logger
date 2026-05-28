@@ -14,17 +14,21 @@ I did this for myself, since I typically end my days by trying "just another thi
 
 ### How does it work?
 
-The core logic lives in the `daily-logger` shell script. On each run it (1) optionally commits any unsaved changes so today's work is captured, (2) computes the diff since the last `auto-log` commit tag — and hands it to Claude along with any recently-changed files in your configured subfolders, (3) lets Claude analyze everything, write the report, and select figures, then (4) tags the new commit with a fresh `auto-log` tag so the next run resumes from here.
+The core logic lives in the `daily-logger` shell script. On each run it (1) computes the diff since the last `auto-log` commit tag — and hands it to Claude along with any recently-changed files in your configured subfolders, (2) lets Claude analyze everything, write the report, then (3) tags the new commit with a fresh `auto-log` tag so the next run resumes from here.
+
+Additionally, the commit tag is also used to retrieve figures from `FIGURES_DIR`and additional docs from `SCAN_DIR`to enrich context for Claude to run the analysis!
 
 Configuration is in two bash files:
 - (All projects) `config.conf`contains parameters for Claude, Notion and git 
-- (Project-specific) `daily_logger.conf` sits in the project directory and contains project specific info such as figure directories and additional folders to scan when writing the report.
+- (Project-specific) `.daily_logger.conf` sits in the project directory and contains project specific info such as figure directories and additional folders to scan when writing the report.
+### How it looks like (in my Notion)
 
-### This is how it 
-This part I particuralry like! Indicate the `FIGURES_DIR` 
-## Quick Start
+<video src="https://github.com/user-attachments/assets/7fdbb01c-2e7b-432e-8a8a-405b3921ae53" controls width="100%"></video>
 
-### 1. Clone and configure
+## Less-human but in-depth guide
+### Quick Start
+
+#### 1. Clone and configure
 
 ```bash
 git clone https://github.com/agreco92/daily-logger.git ~/.local/share/daily-logger
@@ -56,7 +60,7 @@ echo 'NOTION_AUTOLOGGER_API="ntn_..."' > ~/.config/notion/autologger.env
 chmod 600 ~/.config/notion/autologger.env
 ```
 
-### 2. Add a project
+#### 2. Add a project
 
 ```bash
 ./daily-logger --init ~/projects/my_project
@@ -74,7 +78,7 @@ NOTION_DB_ID="your-data-source-uuid"
 NOTION_PROJECT_URL="https://www.notion.so/your-project-page-id"  # optional
 ```
 
-### 3. Run
+#### 3. Run
 
 ```bash
 # Single project
@@ -90,25 +94,28 @@ NOTION_PROJECT_URL="https://www.notion.so/your-project-page-id"  # optional
 ./daily-logger --list
 ```
 
-### 4. Schedule with cron (optional)
+#### 4. Schedule with cron (optional)
 
 ```cron
 15 3 * * * /path/to/daily-logger/daily-logger --all >> /path/to/logs/cron.log 2>&1
 ```
 
-## How It Works
+### How It Works
 
 ```
 cron (3:15 AM)
   └─ daily-logger --all
        └─ for each .daily_logger.conf:
-            ├─ render prompt template
+            ├─ resolve baseline (last auto-log tag → HEAD~N → first commit)
+            ├─ [AUTO_COMMIT=true] git add -A + commit "[AUTO LOG] YYYY-MM-DD"
+            ├─ render prompt (BASE_COMMIT, BASE_TS, project config)
             └─ claude -p --model opus
-                 ├─ git add -A + commit (prefixed [AUTO LOG])
-                 ├─ git diff analysis
-                 ├─ read SCAN_DIRS outputs
-                 ├─ find figures modified in last 24h
+                 ├─ amend commit message to a descriptive summary
+                 ├─ git diff BASE_COMMIT..HEAD analysis
+                 ├─ read SCAN_DIRS files modified since BASE_TS
+                 ├─ find figures modified since BASE_TS (max 5)
                  └─ write report (Notion page or local markdown)
+            └─ place auto-log/<timestamp> tag on HEAD
 ```
 
 The shell script orchestrates; Claude does the analysis. Each project gets a structured report with:
@@ -118,17 +125,17 @@ The shell script orchestrates; Claude does the analysis. Each project gets a str
 - **Changes Summary** — table of modified files
 - **Figures** — uploaded to Notion with captions, or embedded as image links in markdown
 
-## Output Modes
+### Output Modes
 
-### Notion mode (`OUTPUT_MODE="notion"`)
+#### Notion mode (`OUTPUT_MODE="notion"`)
 
 Creates a page in your Notion AutoLogs database with structured content and uploads up to 5 figures via the Notion file upload API. Requires the Notion MCP server configured in Claude Code and an API key.
 
-### Markdown mode (`OUTPUT_MODE="markdown"`)
+#### Markdown mode (`OUTPUT_MODE="markdown"`)
 
 Writes a local markdown file to `{LOG_DIR}/{PROJECT_NAME}_{DATE}.md` with embedded figure paths. No external services needed — just Claude Code and git.
 
-## Files
+### Files
 
 | File | Purpose |
 |---|---|
@@ -139,7 +146,7 @@ Writes a local markdown file to `{LOG_DIR}/{PROJECT_NAME}_{DATE}.md` with embedd
 | `config.example.conf` | Example global config — copy to `config.conf` and edit. |
 | `<project>/.daily_logger.conf` | Per-project config (name, figures dir, Notion IDs). |
 
-## Notion Setup
+### Notion Setup
 
 Only needed if `OUTPUT_MODE="notion"`. You need:
 
@@ -157,7 +164,7 @@ Only needed if `OUTPUT_MODE="notion"`. You need:
 
 To find your `NOTION_DB_ID`, open your database in Notion and use the Notion API or MCP tools to find the `collection://` data source UUID.
 
-## Per-Project Configuration
+### Per-Project Configuration
 
 The `.daily_logger.conf` file is a shell-sourceable config:
 
@@ -168,15 +175,16 @@ FIGURES_DIR="figures"
 
 # Optional
 SCAN_DIRS="docs"
+AUTO_COMMIT="true"       # set to false to skip auto-committing unsaved changes
 
 # Notion mode only (required if OUTPUT_MODE="notion")
 NOTION_DB_ID="uuid-here"
 NOTION_PROJECT_URL="https://www.notion.so/..."  # optional
 ```
 
-`SCAN_DIRS` accepts space-separated paths (relative to project root or absolute). Claude reads the contents of new/modified files in these directories to extract results and conclusions that supplement the git diff. This is separate from `FIGURES_DIR`, which is only used for figure selection.
+`SCAN_DIRS` accepts space-separated paths (relative to project root or absolute). Claude reads the contents of files modified since the last `auto-log` tag to extract results and conclusions that supplement the git diff. `FIGURES_DIR` uses the same time window but is for figure selection only — files are embedded/uploaded, not read as text.
 
-## Requirements
+### Requirements
 
 - [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) (`claude -p`)
 - `git`
@@ -186,7 +194,7 @@ For Notion mode additionally:
 - Notion MCP server configured in Claude Code
 - `curl`, `python3`
 
-## Troubleshooting
+### Troubleshooting
 
 **Logger runs but creates no report** — Check the project log file. If there are no git changes AND no new figures, the logger skips report creation by design.
 
@@ -194,6 +202,11 @@ For Notion mode additionally:
 
 **Cron doesn't run** — Check `crontab -l`. Ensure `claude` is in PATH for the cron environment.
 
-## License
+### License
 
 MIT
+
+## Next steps:
+- Summary for Notion database
+- Flexible reporting structure included in project configuration (just need to edit the prompt)
+- (Initial) project summary: to clarify project context for ongoing projects, I need to add a project summary that explains the project and its key aspects, goal etc. 
