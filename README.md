@@ -155,14 +155,15 @@ Only needed if `OUTPUT_MODE="notion"`. You need:
 - `Date` (date)
 - `Project(s)` (relation to your Projects database — optional)
 
-**2. Notion API integration** ([create one here](https://www.notion.so/profile/integrations)):
-- "Read & Write" content capabilities
-- Shared with the AutoLogs database
-- API key stored in the file pointed to by `NOTION_API_KEY_FILE` in `config.conf`
+**2. Notion API integration** — create an internal connection at [developers.notion.com](https://developers.notion.com/guides/get-started/quick-start), grab the token from the Configuration tab, then share your AutoLogs database with it (`•••` → Add connections). Store the token in the file set by `NOTION_API_KEY_FILE` in `config.conf`:
+```bash
+echo 'NOTION_AUTOLOGGER_API="ntn_..."' > ~/.config/notion/autologger.env
+chmod 600 ~/.config/notion/autologger.env
+```
 
-**3. Notion MCP server** configured in Claude Code (provides `notion-search`, `notion-fetch`, `notion-create-pages`, `notion-update-page` tools).
+**3. Find your `NOTION_DB_ID`** — this is the **data source UUID**, not the database URL ID (they differ). In Notion: open your AutoLogs database → `•••` → **Manage data sources** → copy the UUID. See [working with databases](https://developers.notion.com/guides/data-apis/working-with-databases) for details.
 
-To find your `NOTION_DB_ID`, open your database in Notion and use the Notion API or MCP tools to find the `collection://` data source UUID.
+**4. Notion MCP server** configured in Claude Code (provides `notion-search`, `notion-fetch`, `notion-create-pages`, `notion-update-page` tools).
 
 ### Per-Project Configuration
 
