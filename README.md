@@ -2,6 +2,20 @@
 
 Automated daily project logger using [Claude Code](https://docs.anthropic.com/en/docs/claude-code) CLI. Runs unattended (e.g. via cron), analyzes your git history, reads output documents, selects figures, and writes a structured report — either as a **Notion page** or a **local markdown file**.
 
+## Human summary
+
+### What is it?
+
+An automated tool to generate daily reports (including figures!) on any project you're working on. It works by looking at recent git commits and selected subfolders, then prompting Claude to analyze them and extract relevant progress. Works with Notion too!
+
+### Why should I use it?
+
+I did this for myself, since I typically end my days by trying "just another thing" until time runs out and I don't spend enough time to write proper reports. This tool takes care of the reporting for me and helps me keep the thread on many projects at the same time.
+
+### How does it work?
+
+The core logic lives in the `daily-logger` shell script. On each run it (1) optionally commits any unsaved changes so today's work is captured, (2) computes the diff since the last `auto-log` tag — the previous run's endpoint — and hands it to Claude along with any recently-changed files in your configured subfolders, (3) lets Claude analyze everything, write the report, and select figures, then (4) tags the new commit with a fresh `auto-log` tag so the next run resumes from here.
+
 ## Quick Start
 
 ### 1. Clone and configure
