@@ -84,7 +84,7 @@ cron (3:15 AM)
        └─ for each .daily_logger.conf:
             ├─ render prompt template
             └─ claude -p --model opus
-                 ├─ git add -A + commit (prefixed [DAILY LOG])
+                 ├─ git add -A + commit (prefixed [AUTO LOG])
                  ├─ git diff analysis
                  ├─ read SCAN_DIRS outputs
                  ├─ find figures modified in last 24h

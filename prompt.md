@@ -17,12 +17,13 @@ You are running the daily logger for the **{PROJECT_NAME}** project at `{PROJECT
 - Working directory: `{PROJECT_DIR}`
 - Run: `git add -A` (stage all changes, relying on .gitignore)
 - Run: `git diff --cached --stat` and `git diff --cached` to understand what will be committed
-- Compose a short (≤ 72 char) descriptive commit message summarizing the key changes, prefixed with `[DAILY LOG]`. Example: `[DAILY LOG] NPC preprocessing config, sciRED boxplots, cleanup legacy scripts`
+- Compose a short (≤ 72 char) descriptive commit message summarizing the key changes, prefixed with `[AUTO LOG]`. Example: `[AUTO LOG] NPC preprocessing config, sciRED boxplots, cleanup legacy scripts`
 - Commit with that message. If nothing to commit, proceed to step 2 using the last commit.
 
 ### 2. Analyze git diff for the report
-- Determine the diff range: from the previous daily log commit (or ~24h ago or HEAD~1) to HEAD
-- Run: `git diff {from}..{to} --stat` and `git diff {from}..{to}` (enough to understand changes)
+- The baseline commit for this run has already been resolved for you: `{BASE_COMMIT}`
+- Diff from there to HEAD: `git diff {BASE_COMMIT}..HEAD`
+- Run both `git diff {BASE_COMMIT}..HEAD --stat` and the full `git diff {BASE_COMMIT}..HEAD` (enough to understand changes).
 - **Focus on analysis progress**: What new biological insights, results, or analysis outputs were produced? Prioritize:
   - New analysis scripts or pipeline steps run
   - Changes to analysis parameters (clustering resolutions, thresholds, covariates)

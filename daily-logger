@@ -71,6 +71,29 @@ find_projects() {
     find "$PROJECTS_ROOT" -maxdepth 2 -name ".daily_logger.conf" -type f 2>/dev/null | sort
 }
 
+# Resolve the baseline commit to diff against for this run.
+# Preference: most recent existing [AUTO LOG] commit (from a prior run);
+# else HEAD~COMMIT_LOOKBACK; else (or if LOOKBACK is -1) the first commit.
+# Computed BEFORE Claude creates today's [AUTO LOG] commit, so it points at
+# the previous run rather than the commit we're about to make.
+git_base_commit() {
+    local project_dir="$1"
+    local lookback="${COMMIT_LOOKBACK:-3}"
+    local base
+
+    base=$(git -C "$project_dir" log --grep="\[AUTO LOG\]" --format="%H" -1 2>/dev/null)
+    if [ -n "$base" ]; then
+        echo "$base"
+        return 0
+    fi
+
+    if [ "$lookback" != "-1" ] && git -C "$project_dir" rev-parse "HEAD~${lookback}" >/dev/null 2>&1; then
+        git -C "$project_dir" rev-parse "HEAD~${lookback}"
+    else
+        git -C "$project_dir" rev-list --max-parents=0 HEAD 2>/dev/null | tail -1
+    fi
+}
+
 render_prompt() {
     local project_dir="$1"
     local conf_file="$project_dir/.daily_logger.conf"
@@ -110,6 +133,10 @@ render_prompt() {
         expanded_scan_dirs=$(echo "$expanded_scan_dirs" | xargs)
     fi
 
+    # Resolve the diff baseline deterministically (no need for Claude to do it)
+    local base_commit
+    base_commit=$(git_base_commit "$project_dir")
+
     # Render template
     sed \
         -e "s|{PROJECT_NAME}|${PROJECT_NAME}|g" \
@@ -121,6 +148,7 @@ render_prompt() {
         -e "s|{NOTION_UPLOAD_SCRIPT}|${NOTION_UPLOAD_SCRIPT}|g" \
         -e "s|{NOTION_API_KEY_FILE}|${NOTION_API_KEY_FILE:-}|g" \
         -e "s|{LOG_DIR}|${LOG_DIR}|g" \
+        -e "s|{BASE_COMMIT}|${base_commit}|g" \
         -e "s|{DATE}|${DATE}|g" \
         "$PROMPT_TEMPLATE"
 }
