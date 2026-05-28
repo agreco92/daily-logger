@@ -14,8 +14,14 @@ I did this for myself, since I typically end my days by trying "just another thi
 
 ### How does it work?
 
-The core logic lives in the `daily-logger` shell script. On each run it (1) optionally commits any unsaved changes so today's work is captured, (2) computes the diff since the last `auto-log` tag — the previous run's endpoint — and hands it to Claude along with any recently-changed files in your configured subfolders, (3) lets Claude analyze everything, write the report, and select figures, then (4) tags the new commit with a fresh `auto-log` tag so the next run resumes from here.
+The core logic lives in the `daily-logger` shell script. On each run it (1) optionally commits any unsaved changes so today's work is captured, (2) computes the diff since the last `auto-log` commit tag — and hands it to Claude along with any recently-changed files in your configured subfolders, (3) lets Claude analyze everything, write the report, and select figures, then (4) tags the new commit with a fresh `auto-log` tag so the next run resumes from here.
 
+Configuration is in two bash files:
+- (All projects) `config.conf`contains parameters for Claude, Notion and git 
+- (Project-specific) `daily_logger.conf` sits in the project directory and contains project specific info such as figure directories and additional folders to scan when writing the report.
+
+### This is how it 
+This part I particuralry like! Indicate the `FIGURES_DIR` 
 ## Quick Start
 
 ### 1. Clone and configure

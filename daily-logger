@@ -99,6 +99,7 @@ render_prompt() {
     local project_dir="$1"
     local base_commit="${2:-}"
     local logger_commit="${3:-}"
+    local base_ts="${4:-}"
     local conf_file="$project_dir/.daily_logger.conf"
 
     if [ ! -f "$conf_file" ]; then
@@ -142,6 +143,12 @@ render_prompt() {
         base_commit=$(git_base_commit "$project_dir")
     fi
 
+    # Derive the commit timestamp so SCAN_DIRS and FIGURES_DIR use the same
+    # window as the git diff, not a fixed 24-hour wall-clock lookback.
+    if [ -z "$base_ts" ]; then
+        base_ts=$(git -C "$project_dir" log -1 --format="%ci" "$base_commit" 2>/dev/null || echo "")
+    fi
+
     # Render template
     sed \
         -e "s|{PROJECT_NAME}|${PROJECT_NAME}|g" \
@@ -154,6 +161,7 @@ render_prompt() {
         -e "s|{NOTION_API_KEY_FILE}|${NOTION_API_KEY_FILE:-}|g" \
         -e "s|{LOG_DIR}|${LOG_DIR}|g" \
         -e "s|{BASE_COMMIT}|${base_commit}|g" \
+        -e "s|{BASE_TS}|${base_ts}|g" \
         -e "s|{LOGGER_COMMIT}|${logger_commit}|g" \
         -e "s|{DATE}|${DATE}|g" \
         "$PROMPT_TEMPLATE"
@@ -173,8 +181,9 @@ run_project() {
 
     # Capture the baseline before any new commit so the diff range and the
     # post-run tag check both reference the previous run's endpoint.
-    local base_commit
+    local base_commit base_ts
     base_commit=$(git_base_commit "$project_dir")
+    base_ts=$(git -C "$project_dir" log -1 --format="%ci" "$base_commit" 2>/dev/null || echo "")
 
     # Optionally commit unsaved work up front (the deterministic part). Claude
     # later rewrites this commit's message to a descriptive summary (see the
@@ -190,7 +199,7 @@ run_project() {
     fi
 
     local prompt
-    prompt=$(render_prompt "$project_dir" "$base_commit" "$logger_commit")
+    prompt=$(render_prompt "$project_dir" "$base_commit" "$logger_commit" "$base_ts")
     if [ $? -ne 0 ]; then
         echo "[$(date +%H:%M:%S)] FAILED: $project_name — config error" | tee -a "$log_file"
         return 1

@@ -30,15 +30,15 @@ You are running the daily logger for the **{PROJECT_NAME}** project at `{PROJECT
 - De-emphasize: formatting tweaks, font sizes, path renames, comment edits, config boilerplate
 
 ### 3. Read new outputs from scanned directories
-- For each directory in **Output directories to read**, find files modified in the last 24 hours:
-  `find <dir> -type f -mtime -1`
+- For each directory in **Output directories to read**, find files modified since the baseline commit:
+  `find <dir> -type f -newermt "{BASE_TS}"`
 - **Read the content** of new/modified files (HTML reports, rendered docs, log files, tables, CSVs) using the Read tool
 - Extract key findings, results, and conclusions from these outputs
 - Use this information to **enrich the Analysis Progress section** with concrete results and data (e.g., "clustering produced 8 clusters", "42 DEGs found at FDR < 0.05", "enrichment shows upregulation of immune pathways")
 
 ### 4. Scan and select figures
-- Search the **Figures directory** recursively for files modified in the last 24 hours:
-  `find {PROJECT_DIR}/{FIGURES_DIR} -type f \( -name "*.pdf" -o -name "*.png" -o -name "*.jpg" \) -mtime -1`
+- Search the **Figures directory** recursively for files modified since the baseline commit:
+  `find {PROJECT_DIR}/{FIGURES_DIR} -type f \( -name "*.pdf" -o -name "*.png" -o -name "*.jpg" \) -newermt "{BASE_TS}"`
 - **Select at most 5** of the most scientifically relevant figures. Prioritize:
   - Figures showing new results (UMAPs, heatmaps, volcano plots, enrichment results)
   - Figures from the latest analysis step in the pipeline
