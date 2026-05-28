@@ -98,6 +98,7 @@ git_base_commit() {
 render_prompt() {
     local project_dir="$1"
     local base_commit="${2:-}"
+    local logger_commit="${3:-}"
     local conf_file="$project_dir/.daily_logger.conf"
 
     if [ ! -f "$conf_file" ]; then
@@ -153,6 +154,7 @@ render_prompt() {
         -e "s|{NOTION_API_KEY_FILE}|${NOTION_API_KEY_FILE:-}|g" \
         -e "s|{LOG_DIR}|${LOG_DIR}|g" \
         -e "s|{BASE_COMMIT}|${base_commit}|g" \
+        -e "s|{LOGGER_COMMIT}|${logger_commit}|g" \
         -e "s|{DATE}|${DATE}|g" \
         "$PROMPT_TEMPLATE"
 }
@@ -160,21 +162,35 @@ render_prompt() {
 run_project() {
     local project_dir="$1"
     local project_name
-    local PROJECT_NAME="" FIGURES_DIR="" NOTION_DB_ID="" NOTION_PROJECT_URL="" SCAN_DIRS=""
+    local PROJECT_NAME="" FIGURES_DIR="" NOTION_DB_ID="" NOTION_PROJECT_URL="" SCAN_DIRS="" AUTO_COMMIT=""
     source "$project_dir/.daily_logger.conf"
+    AUTO_COMMIT="${AUTO_COMMIT:-true}"
     project_name="${PROJECT_NAME:-$(basename "$project_dir")}"
 
     local log_file="$LOG_DIR/${project_name}_${DATE}.log"
 
     echo "[$(date +%H:%M:%S)] Starting: $project_name ($project_dir)"
 
-    # Capture the baseline before the run so we can (a) feed the same value to
-    # the prompt and (b) tell afterwards whether HEAD actually advanced.
+    # Capture the baseline before any new commit so the diff range and the
+    # post-run tag check both reference the previous run's endpoint.
     local base_commit
     base_commit=$(git_base_commit "$project_dir")
 
+    # Optionally commit unsaved work up front (the deterministic part). Claude
+    # later rewrites this commit's message to a descriptive summary (see the
+    # prompt). logger_commit stays empty when nothing was committed.
+    local logger_commit=""
+    if [ "$AUTO_COMMIT" = "true" ] && [ -n "$(git -C "$project_dir" status --porcelain)" ]; then
+        if git -C "$project_dir" add -A && git -C "$project_dir" commit -qm "[AUTO LOG] $DATE"; then
+            logger_commit=$(git -C "$project_dir" rev-parse HEAD)
+            echo "[$(date +%H:%M:%S)] Committed working changes as ${logger_commit:0:8}"
+        else
+            echo "[$(date +%H:%M:%S)] WARNING: auto-commit failed; logging committed history only"
+        fi
+    fi
+
     local prompt
-    prompt=$(render_prompt "$project_dir" "$base_commit")
+    prompt=$(render_prompt "$project_dir" "$base_commit" "$logger_commit")
     if [ $? -ne 0 ]; then
         echo "[$(date +%H:%M:%S)] FAILED: $project_name — config error" | tee -a "$log_file"
         return 1
@@ -221,6 +237,7 @@ init_project() {
 PROJECT_NAME=""          # Display name (e.g., "Gata4KO")
 FIGURES_DIR="figures"    # Relative path to figures directory
 SCAN_DIRS=""             # Space-separated dirs to read for results (e.g., "docs logs/reports")
+AUTO_COMMIT="true"       # Commit unsaved changes before logging (false = log committed history only)
 
 # Notion settings (only needed if OUTPUT_MODE="notion" in config.conf)
 NOTION_DB_ID=""          # AutoLogs data source UUID

@@ -13,12 +13,12 @@ You are running the daily logger for the **{PROJECT_NAME}** project at `{PROJECT
 
 ## Steps
 
-### 1. Stage and analyze changes before committing
-- Working directory: `{PROJECT_DIR}`
-- Run: `git add -A` (stage all changes, relying on .gitignore)
-- Run: `git diff --cached --stat` and `git diff --cached` to understand what will be committed
-- Compose a short (≤ 72 char) descriptive commit message summarizing the key changes, prefixed with `[AUTO LOG]`. Example: `[AUTO LOG] NPC preprocessing config, sciRED boxplots, cleanup legacy scripts`
-- Commit with that message. If nothing to commit, proceed to step 2 using the last commit.
+### 1. Give the auto-commit a descriptive message
+- The daily-logger script has already staged and committed any unsaved changes for this run. The commit it created is: `{LOGGER_COMMIT}`
+- If `{LOGGER_COMMIT}` is **empty**, no commit was made this run (clean working tree, or auto-commit is disabled). Skip this step — do not create or amend any commit.
+- If `{LOGGER_COMMIT}` is **set**, once you've reviewed the diff (step 2) replace its placeholder message with a short (≤ 72 char) summary of the key changes, prefixed with `[AUTO LOG]`. Example: `[AUTO LOG] NPC preprocessing config, sciRED boxplots, cleanup legacy scripts`
+  - Amend it with: `git commit --amend -m "<your message>"`
+  - Only do this if HEAD is still `{LOGGER_COMMIT}` (you haven't created other commits). Never amend a different or pre-existing commit.
 
 ### 2. Analyze git diff for the report
 - The baseline commit for this run has already been resolved for you: `{BASE_COMMIT}`
