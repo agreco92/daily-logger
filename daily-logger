@@ -59,6 +59,10 @@ Usage:
   daily-logger --test <path>      Show the rendered prompt (dry run)
   daily-logger --init <path>      Create a .daily_logger.conf template in a project
 
+Options:
+  --date YYYY-MM-DD               Stamp the run with this date instead of today
+                                  (report title, Date property, log file name)
+
 Config file (.daily_logger.conf):
   PROJECT_NAME="My Project"
   FIGURES_DIR="figures"
@@ -109,7 +113,24 @@ render_prompt() {
 
     # Source config (set defaults for optional fields before sourcing)
     local PROJECT_NAME="" FIGURES_DIR="" NOTION_DB_ID="" NOTION_PROJECT_URL="" SCAN_DIRS=""
+    local PROMPT_FILE=""
     source "$conf_file"
+
+    # A project may override the prompt template (PROMPT_FILE in its config,
+    # absolute or relative to the project). Used for one-off jobs such as a
+    # historical backfill, where the standard diff-driven prompt is wrong.
+    local template="$PROMPT_TEMPLATE"
+    if [ -n "$PROMPT_FILE" ]; then
+        if [[ "$PROMPT_FILE" == /* ]]; then
+            template="$PROMPT_FILE"
+        else
+            template="${project_dir}/${PROMPT_FILE}"
+        fi
+        if [ ! -f "$template" ]; then
+            echo "ERROR: PROMPT_FILE not found: $template" >&2
+            return 1
+        fi
+    fi
 
     # Validate required fields
     local required_vars="PROJECT_NAME FIGURES_DIR"
@@ -164,7 +185,7 @@ render_prompt() {
         -e "s|{BASE_TS}|${base_ts}|g" \
         -e "s|{LOGGER_COMMIT}|${logger_commit}|g" \
         -e "s|{DATE}|${DATE}|g" \
-        "$PROMPT_TEMPLATE"
+        "$template"
 }
 
 run_project() {
@@ -205,9 +226,13 @@ run_project() {
         return 1
     fi
 
-    # Run claude in the project directory
+    # Run claude in the project directory.
+    # NOTE: stdin MUST be redirected from /dev/null. `claude -p` reads stdin, and
+    # when called from the `--all` loop (which pipes the config list in via a
+    # here-string) it would otherwise swallow the remaining projects, so only the
+    # first project would ever run.
     cd "$project_dir"
-    claude -p "$prompt" --model "$MODEL" --allowedTools "$ALLOWED_TOOLS" > "$log_file" 2>&1
+    claude -p "$prompt" --model "$MODEL" --allowedTools "$ALLOWED_TOOLS" > "$log_file" 2>&1 < /dev/null
     local exit_code=$?
 
     if [ $exit_code -eq 0 ]; then
@@ -258,6 +283,33 @@ CONF
 
 # --- Main ---
 
+# Optional `--date YYYY-MM-DD` override, accepted anywhere on the command line.
+# Sets the date used for the report title, the Date property and the log file
+# name. Without it the run is stamped with today's date. Useful for backfilling
+# a report for a past day.
+_args=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --date)
+            if [ -z "${2:-}" ]; then
+                echo "ERROR: --date requires a date in YYYY-MM-DD form" >&2
+                exit 1
+            fi
+            if ! date -d "$2" +%Y-%m-%d >/dev/null 2>&1; then
+                echo "ERROR: --date got an unparseable date: $2" >&2
+                exit 1
+            fi
+            DATE=$(date -d "$2" +%Y-%m-%d)
+            shift 2
+            ;;
+        *)
+            _args+=("$1")
+            shift
+            ;;
+    esac
+done
+set -- ${_args[@]+"${_args[@]}"}
+
 if [ $# -eq 0 ]; then
     usage
     exit 0
@@ -300,7 +352,7 @@ case "$1" in
         echo "Configured projects:"
         while IFS= read -r conf; do
             project_dir=$(dirname "$conf")
-            local PROJECT_NAME="" FIGURES_DIR="" NOTION_DB_ID="" NOTION_PROJECT_URL="" SCAN_DIRS=""
+            PROJECT_NAME="" FIGURES_DIR="" NOTION_DB_ID="" NOTION_PROJECT_URL="" SCAN_DIRS=""
             source "$conf"
             echo "  ${PROJECT_NAME:-?} → $project_dir"
         done <<< "$configs"
