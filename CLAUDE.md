@@ -62,6 +62,16 @@ matching the `redirect_uri` port is the usual fix but did not work in practice.
 nothing.** Markdown mode (`OUTPUT_MODE="markdown"`) needs no token or MCP and is
 the fallback.
 
+**The nightly cron is DISABLED** (2026-07-20), to stop it burning opus tokens
+while Notion cannot be written to. The line is commented out in
+`~/backup/greco.crontab` and the change is installed. Re-enable by uncommenting
+it and running `crontab ~/backup/greco.crontab`; confirm with `crontab -l`. The
+03:00 home backup and its weekly log prune are untouched and still running.
+
+Do not re-enable before the OAuth issue above is resolved: the `--all` fix means
+a run now covers 5 projects rather than 1, so a broken night costs five times
+what it used to.
+
 **Branch `fix/all-loop-and-list` is unmerged** (commit `1d23153`, on top of
 `6f0f885`). It carries the two bug fixes above plus `--date YYYY-MM-DD` and
 `PROMPT_FILE`. Merge to master when happy, or a later `git checkout master`
@@ -117,6 +127,8 @@ Keep it and `.daily_logger.conf` **outside** the tracked tree during a replay, o
 - Cron is system `crontab`, managed in `~/backup/greco.crontab`; reinstall the
   whole file with `crontab ~/backup/greco.crontab`. `\%` must be escaped there.
   Cron needs `claude` on PATH, which is why the script prepends `~/.local/bin`.
+  Edit the master file and reinstall, never `crontab -e`, or the next reinstall
+  silently reverts the edit. The daily-logger entry is currently commented out.
 - Validate config changes with `daily-logger --test <project>` (renders the
   prompt, no Claude and no Notion calls) before spending a real run.
 - Real runs have side effects worth stating up front: `git add -A` of the whole
