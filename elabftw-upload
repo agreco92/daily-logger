@@ -1,0 +1,150 @@
+#!/bin/bash
+# Publish a daily-logger markdown report to eLabFTW as an experiment.
+#
+# Usage: elabftw-upload <report.md> <project_name> [project_dir]
+#
+# Creates one experiment per report: title from the report's first heading,
+# body as Markdown, tags "daily-log" and the project name. Local images the
+# report links to are attached as files. A sidecar <report>.elabftw records the
+# experiment id, so a rerun updates the same experiment instead of duplicating.
+#
+# Requires curl and python3, plus an env file with ELABFTW_URL and
+# ELABFTW_API_KEY (path in ELABFTW_ENV_FILE, set in config.conf).
+
+set -euo pipefail
+
+REPORT="${1:?usage: elabftw-upload <report.md> <project_name> [project_dir]}"
+PROJECT="${2:?usage: elabftw-upload <report.md> <project_name> [project_dir]}"
+PROJECT_DIR="${3:-$(pwd)}"
+
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+if [ -z "${ELABFTW_ENV_FILE:-}" ] && [ -f "$SCRIPT_DIR/config.conf" ]; then
+    source "$SCRIPT_DIR/config.conf"
+fi
+ENV_FILE="${ELABFTW_ENV_FILE:-$HOME/.config/elabftw/elabftw.env}"
+
+if [ ! -f "$ENV_FILE" ]; then
+    echo "ERROR: eLabFTW env file not found: $ENV_FILE" >&2
+    exit 1
+fi
+source "$ENV_FILE"
+: "${ELABFTW_URL:?ELABFTW_URL not set in $ENV_FILE}"
+: "${ELABFTW_API_KEY:?ELABFTW_API_KEY not set in $ENV_FILE}"
+
+if [ ! -f "$REPORT" ]; then
+    echo "ERROR: report not found: $REPORT" >&2
+    exit 1
+fi
+
+API="${ELABFTW_URL%/}/api/v2"
+SIDECAR="${REPORT%.md}.elabftw"
+
+# Key passed via a header file so it never shows in the process list
+HDR=$(mktemp)
+trap 'rm -f "$HDR"' EXIT
+chmod 600 "$HDR"
+printf 'Authorization: %s\n' "$ELABFTW_API_KEY" > "$HDR"
+
+api() {
+    curl -sS --fail-with-body -H @"$HDR" "$@"
+}
+
+# --- Create the experiment, or reuse the one from a previous run ---
+
+if [ -s "$SIDECAR" ]; then
+    EXP_ID=$(head -1 "$SIDECAR")
+    echo "Updating existing experiment $EXP_ID"
+else
+    tags_json=$(python3 -c 'import json,sys; print(json.dumps({"tags": sys.argv[1:]}))' \
+        "daily-log" "$PROJECT")
+    location=$(api -X POST "$API/experiments" \
+        -H "Content-Type: application/json" \
+        -d "$tags_json" -D - -o /dev/null \
+        | tr -d '\r' | awk 'tolower($1)=="location:" {print $2}')
+    EXP_ID="${location##*/}"
+    if ! [[ "$EXP_ID" =~ ^[0-9]+$ ]]; then
+        echo "ERROR: could not read new experiment id (location: '$location')" >&2
+        exit 1
+    fi
+    echo "$EXP_ID" > "$SIDECAR"
+    echo "Created experiment $EXP_ID"
+fi
+
+# --- Collect local figures and rewrite their links ---
+
+# Image links in the report point at files on beauty, which eLabFTW cannot
+# show. Each existing local file is attached and its link becomes a note.
+FIG_LIST=$(mktemp)
+BODY_FILE=$(mktemp)
+trap 'rm -f "$HDR" "$FIG_LIST" "$BODY_FILE"' EXIT
+
+python3 - "$REPORT" "$PROJECT_DIR" "$FIG_LIST" "$BODY_FILE" <<'PY'
+import os, re, sys
+
+report, project_dir, fig_list, body_file = sys.argv[1:5]
+text = open(report, encoding="utf-8").read()
+figs = []
+
+def resolve(path):
+    for base in (project_dir, os.path.dirname(report)):
+        p = path if os.path.isabs(path) else os.path.join(base, path)
+        if os.path.isfile(p):
+            return os.path.realpath(p)
+    return None
+
+def swap(m):
+    bang, caption, path = m.group(1), m.group(2), m.group(3)
+    if re.match(r"[a-z]+://", path):
+        return m.group(0)
+    local = resolve(path)
+    if not local:
+        return m.group(0)
+    figs.append((local, caption))
+    return f"*{caption}* (attached: `{os.path.basename(local)}`)"
+
+text = re.sub(r"(!?)\[([^\]]*)\]\(([^)\s]+)\)", swap, text)
+
+title = next((l.lstrip("# ").strip() for l in text.splitlines() if l.startswith("# ")), "")
+if title:
+    text = re.sub(r"\A\s*# .*\n+", "", text)
+
+with open(body_file, "w", encoding="utf-8") as f:
+    f.write(title + "\n" + text)
+with open(fig_list, "w", encoding="utf-8") as f:
+    for path, caption in dict.fromkeys(figs):
+        f.write(f"{path}\t{caption}\n")
+PY
+
+# --- Set title and Markdown body ---
+
+patch_json=$(python3 - "$BODY_FILE" "$PROJECT" <<'PY'
+import json, sys
+title, _, body = open(sys.argv[1], encoding="utf-8").read().partition("\n")
+print(json.dumps({
+    "title": title or f"{sys.argv[2]} daily log",
+    "body": body,
+    "content_type": 2,
+}))
+PY
+)
+api -X PATCH "$API/experiments/$EXP_ID" \
+    -H "Content-Type: application/json" \
+    -d "$patch_json" -o /dev/null
+echo "Body updated"
+
+# --- Attach figures (skipped on reruns to avoid duplicates) ---
+
+if [ "$(wc -l < "$SIDECAR")" -le 1 ]; then
+    n=0
+    while IFS=$'\t' read -r path caption; do
+        [ -n "$path" ] || continue
+        api -X POST "$API/experiments/$EXP_ID/uploads" \
+            -F "file=@${path}" --form-string "comment=${caption}" -o /dev/null \
+            && n=$((n + 1)) \
+            || echo "WARNING: failed to attach $path" >&2
+    done < "$FIG_LIST"
+    echo "attached" >> "$SIDECAR"
+    echo "Attached $n figure(s)"
+fi
+
+echo "${ELABFTW_URL%/}/experiments.php?mode=view&id=$EXP_ID"
