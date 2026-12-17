@@ -140,11 +140,30 @@ Writes a local markdown file to `{LOG_DIR}/{PROJECT_NAME}_{DATE}.md` with embedd
 | File | Purpose |
 |---|---|
 | `daily-logger` | Main orchestrator. Finds projects, renders prompts, invokes Claude. |
+| `elabftw-upload` | Publishes a markdown report to eLabFTW as an experiment (optional). |
 | `notion-upload-figure` | Uploads PDFs/images to Notion via the file upload API (Notion mode only). |
 | `prompt.md` | Prompt template for Notion mode. |
 | `prompt-markdown.md` | Prompt template for markdown mode. |
 | `config.example.conf` | Example global config — copy to `config.conf` and edit. |
 | `<project>/.daily_logger.conf` | Per-project config (name, figures dir, Notion IDs). |
+
+### eLabFTW publishing (optional, markdown mode)
+
+Set `ELABFTW_PUBLISH="true"` in `config.conf` to publish each markdown report as an eLabFTW experiment after the run. `elabftw-upload` creates one experiment per report through the eLabFTW API v2:
+
+- title from the report heading, Markdown body
+- tags `daily-log` and the project name
+- local figures the report links to are attached as files
+
+Create a Read/Write API key in eLabFTW (Settings > API keys) and store it on the host:
+
+```bash
+mkdir -p ~/.config/elabftw
+printf 'ELABFTW_URL=https://elabftw.example.org\nELABFTW_API_KEY=...\n' > ~/.config/elabftw/elabftw.env
+chmod 600 ~/.config/elabftw/elabftw.env
+```
+
+A `<report>.elabftw` file next to each report stores the experiment id, so a rerun updates that experiment instead of creating a second one. Publish a single report by hand with `./elabftw-upload <report.md> <project_name> [project_dir]`.
 
 ### Notion Setup
 

@@ -33,6 +33,7 @@ source "$CONFIG_FILE"
 
 # Derived paths (relative to install dir)
 NOTION_UPLOAD_SCRIPT="$SCRIPT_DIR/notion-upload-figure"
+ELABFTW_UPLOAD_SCRIPT="$SCRIPT_DIR/elabftw-upload"
 
 # Select prompt template and allowed tools based on output mode
 OUTPUT_MODE="${OUTPUT_MODE:-notion}"
@@ -248,6 +249,18 @@ run_project() {
             fi
         fi
         echo "[$(date +%H:%M:%S)] Done: $project_name (log: $log_file)"
+
+        # Publish the markdown report to eLabFTW. A failed upload is logged
+        # but does not fail the run, so the git tag above still stands.
+        local report="$LOG_DIR/${project_name}_${DATE}.md"
+        if [ "${ELABFTW_PUBLISH:-false}" = "true" ] && [ -f "$report" ]; then
+            if ELABFTW_ENV_FILE="${ELABFTW_ENV_FILE:-}" "$ELABFTW_UPLOAD_SCRIPT" \
+                    "$report" "$project_name" "$project_dir" >> "$log_file" 2>&1 < /dev/null; then
+                echo "[$(date +%H:%M:%S)] Published to eLabFTW: $(tail -1 "$log_file")"
+            else
+                echo "[$(date +%H:%M:%S)] WARNING: eLabFTW upload failed (see $log_file)"
+            fi
+        fi
     else
         echo "[$(date +%H:%M:%S)] FAILED: $project_name (exit $exit_code, log: $log_file)"
     fi
