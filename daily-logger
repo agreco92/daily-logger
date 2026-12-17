@@ -254,7 +254,7 @@ run_project() {
         # but does not fail the run, so the git tag above still stands.
         local report="$LOG_DIR/${project_name}_${DATE}.md"
         if [ "${ELABFTW_PUBLISH:-false}" = "true" ] && [ -f "$report" ]; then
-            if ELABFTW_ENV_FILE="${ELABFTW_ENV_FILE:-}" "$ELABFTW_UPLOAD_SCRIPT" \
+            if ELABFTW_ENV_FILE="${ELABFTW_ENV_FILE:-}" ELABFTW_VISIBILITY="${ELABFTW_VISIBILITY:-}" "$ELABFTW_UPLOAD_SCRIPT" \
                     "$report" "$project_name" "$project_dir" >> "$log_file" 2>&1 < /dev/null; then
                 echo "[$(date +%H:%M:%S)] Published to eLabFTW: $(tail -1 "$log_file")"
             else

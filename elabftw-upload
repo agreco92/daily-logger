@@ -117,14 +117,24 @@ PY
 
 # --- Set title and Markdown body ---
 
-patch_json=$(python3 - "$BODY_FILE" "$PROJECT" <<'PY'
+# ELABFTW_VISIBILITY sets who can read the experiment. Unset keeps the
+# instance default. Values map to eLabFTW base permissions.
+patch_json=$(python3 - "$BODY_FILE" "$PROJECT" "${ELABFTW_VISIBILITY:-}" <<'PY'
 import json, sys
 title, _, body = open(sys.argv[1], encoding="utf-8").read().partition("\n")
-print(json.dumps({
+patch = {
     "title": title or f"{sys.argv[2]} daily log",
     "body": body,
     "content_type": 2,
-}))
+}
+levels = {"organization": 40, "team": 30, "owner-admins": 20, "owner": 10}
+vis = sys.argv[3]
+if vis:
+    if vis not in levels:
+        sys.exit(f"ERROR: ELABFTW_VISIBILITY must be one of {', '.join(levels)}")
+    patch["canread"] = json.dumps(
+        {"base": levels[vis], "teams": [], "teamgroups": [], "users": []})
+print(json.dumps(patch))
 PY
 )
 api -X PATCH "$API/experiments/$EXP_ID" \
